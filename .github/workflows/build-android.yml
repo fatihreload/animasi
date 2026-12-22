@@ -1,0 +1,173 @@
+name: Build Android
+
+# Urutan: tes otomatis -> APK debug (selalu) -> APK release (hanya jika keystore rahasia tersedia).
+# APK release TIDAK pernah ditandatangani dengan kunci debug; tanpa secret, job release dilewati.
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: "4.3"
+  JAVA_VERSION: "17"
+
+jobs:
+  test:
+    name: Tes otomatis (Godot + OpenGL software)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pasang Godot
+        run: bash scripts/ci/install_godot.sh
+
+      - name: Pasang Xvfb dan Mesa (renderer software)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb libgl1-mesa-dri libglx-mesa0 libegl1 libxcursor1 libxinerama1 libxi6 libxrandr2
+
+      - name: Import proyek
+        run: |
+          # Import pertama kadang keluar dengan kode non-nol di CI; hasilnya diperiksa oleh tes berikutnya.
+          "$GODOT" --headless --path . --import || true
+
+      - name: Jalankan tes
+        run: bash tests/run_tests.sh
+
+      - name: Tangkapan layar (landscape dan portrait ukuran ponsel)
+        if: always()
+        run: bash tests/run_screenshots.sh build/screenshots
+
+      - name: Unggah tangkapan layar
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: build/screenshots
+          if-no-files-found: warn
+
+  debug-apk:
+    name: APK Debug
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Pasang Godot dan export templates
+        env:
+          INSTALL_TEMPLATES: "1"
+        run: bash scripts/ci/install_godot.sh
+
+      - name: Siapkan Android SDK dan keystore debug
+        run: bash scripts/ci/setup_android.sh debug
+
+      - name: Import proyek
+        run: |
+          "$GODOT" --headless --path . --import || true
+
+      - name: Export APK debug
+        run: |
+          mkdir -p build
+          "$GODOT" --headless --path . --export-debug "Android" build/fatix-x-3d-animator-debug.apk
+          ls -l build/
+
+      - name: Periksa APK
+        run: bash scripts/ci/verify_apk.sh build/fatix-x-3d-animator-debug.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fatix-x-debug-apk
+          path: build/fatix-x-3d-animator-debug.apk
+          if-no-files-found: error
+
+  release-apk:
+    name: APK Release
+    needs: test
+    # Hanya untuk tag versi (v*) atau dijalankan manual.
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write   # untuk melampirkan APK ke GitHub Release pada tag
+    env:
+      RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+      GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ secrets.RELEASE_KEYSTORE_USER }}
+      GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+    steps:
+      - name: Periksa secret keystore
+        id: gate
+        run: |
+          if [ -z "$RELEASE_KEYSTORE_BASE64" ] || [ -z "$GODOT_ANDROID_KEYSTORE_RELEASE_USER" ] || [ -z "$GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD" ]; then
+            echo "::warning::Secret RELEASE_KEYSTORE_BASE64 / RELEASE_KEYSTORE_USER / RELEASE_KEYSTORE_PASSWORD belum diisi. APK release dilewati (tidak akan ditandatangani dengan kunci debug)."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.ready == 'true'
+
+      - uses: actions/setup-java@v4
+        if: steps.gate.outputs.ready == 'true'
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Pasang Godot dan export templates
+        if: steps.gate.outputs.ready == 'true'
+        env:
+          INSTALL_TEMPLATES: "1"
+        run: bash scripts/ci/install_godot.sh
+
+      - name: Siapkan Android SDK dan keystore release
+        if: steps.gate.outputs.ready == 'true'
+        run: bash scripts/ci/setup_android.sh release
+
+      - name: Import proyek
+        if: steps.gate.outputs.ready == 'true'
+        run: |
+          "$GODOT" --headless --path . --import || true
+
+      - name: Export APK release
+        if: steps.gate.outputs.ready == 'true'
+        run: |
+          mkdir -p build
+          "$GODOT" --headless --path . --export-release "Android" build/fatix-x-3d-animator-release.apk
+          ls -l build/
+
+      - name: Periksa APK
+        if: steps.gate.outputs.ready == 'true'
+        run: bash scripts/ci/verify_apk.sh build/fatix-x-3d-animator-release.apk
+
+      - uses: actions/upload-artifact@v4
+        if: steps.gate.outputs.ready == 'true'
+        with:
+          name: fatix-x-release-apk
+          path: build/fatix-x-3d-animator-release.apk
+          if-no-files-found: error
+
+      - name: Lampirkan ke GitHub Release
+        if: steps.gate.outputs.ready == 'true' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" build/fatix-x-3d-animator-release.apk --clobber

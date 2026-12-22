@@ -1,0 +1,26 @@
+# Godot
+.godot/
+.import/
+*.translation
+export_credentials.cfg
+
+# Build output
+build/
+*.apk
+*.aab
+*.idsig
+
+# Signing material - never commit
+*.keystore
+*.jks
+
+# Android Studio / Gradle
+android/build/
+.gradle/
+local.properties
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
