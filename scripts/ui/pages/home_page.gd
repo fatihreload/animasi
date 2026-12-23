@@ -26,7 +26,7 @@ func _ready() -> void:
 	hero.add_child(make_label(
 		"Mode Offline aktif. Tidak perlu login atau internet untuk membuat dan menyunting.", "SubtleLabel"))
 	var badge := Label.new()
-	badge.text = "● OFFLINE  ·  v%s  ·  Stage 1" % Settings.APP_VERSION
+	badge.text = "● OFFLINE  ·  v%s  ·  Stage 2" % Settings.APP_VERSION
 	badge.add_theme_color_override("font_color", AppTheme.OK)
 	hero.add_child(badge)
 

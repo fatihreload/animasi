@@ -7,6 +7,8 @@ const NewProjectPage = preload("res://scripts/ui/pages/new_project_page.gd")
 const SettingsPage = preload("res://scripts/ui/pages/settings_page.gd")
 const PlaceholderPage = preload("res://scripts/ui/pages/placeholder_page.gd")
 const EditorPage = preload("res://scripts/ui/pages/editor_page.gd")
+const CharactersPage = preload("res://scripts/ui/pages/characters_page.gd")
+const CharacterDetailPage = preload("res://scripts/ui/pages/character_detail_page.gd")
 
 # Halaman yang belum punya fitur penuh: dijelaskan jujur lewat PlaceholderPage.
 const PLACEHOLDERS := {
@@ -16,12 +18,6 @@ const PLACEHOLDERS := {
 		"summary": "Daftar proyek tersimpan akan muncul di sini, lengkap dengan buka, gandakan, hapus, impor, dan ekspor.",
 		"empty_note": "Belum ada proyek tersimpan. Penyimpanan proyek belum diimplementasikan.",
 		"planned": ["Buka dan lanjutkan proyek", "Gandakan proyek", "Hapus dengan peringatan", "Impor dan ekspor proyek", "Autosave dan backup"],
-	},
-	"characters": {
-		"title": "Character Library",
-		"stage": "Stage 2",
-		"summary": "Perpustakaan karakter 3D realistis dan kartun dengan skeleton dan rig.",
-		"planned": ["Karakter realistis: pria, wanita, anak, dewasa", "Karakter kartun, robot, fantasi, hewan", "Impor model GLB/GLTF", "Pengaturan pakaian dan material"],
 	},
 	"animations": {
 		"title": "Animation Library",
@@ -89,6 +85,10 @@ func _make_page(page_id: String, page_args: Dictionary) -> Control:
 			page = SettingsPage.new()
 		"editor":
 			page = EditorPage.new()
+		"characters":
+			page = CharactersPage.new()
+		"character_detail":
+			page = CharacterDetailPage.new()
 		_:
 			if PLACEHOLDERS.has(page_id):
 				page = PlaceholderPage.new()

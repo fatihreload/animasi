@@ -19,6 +19,14 @@ const MSAA_BY_QUALITY: Array[int] = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, V
 
 var stage: Node3D
 var cam: Camera3D
+## false = ketukan tidak memilih objek (dipakai panel pratinjau karakter).
+var selection_enabled := true
+## false = sumbu kecil dan label tampilan di pojok tidak digambar.
+var overlay_enabled := true:
+	set(v):
+		overlay_enabled = v
+		if _overlay != null:
+			_overlay.queue_redraw()
 
 var _vp: SubViewport
 var _tex: TextureRect
@@ -89,7 +97,9 @@ func set_orthographic(enabled: bool) -> void:
 
 func focus_selected() -> void:
 	if stage.selected != null:
-		cam.focus_on(stage.selected.global_position)
+		# Pusat kotak batas (bukan titik pijakan) agar karakter tinggi terpusat di layar.
+		var bb: AABB = stage.selected.get_aabb()
+		cam.focus_on(stage.selected.global_transform * bb.get_center())
 	else:
 		cam.focus_on(Vector3(0, 0.6, 0))
 
@@ -175,6 +185,8 @@ func _on_drag(e: InputEventScreenDrag) -> void:
 
 
 func _handle_tap(pos: Vector2) -> void:
+	if not selection_enabled:
+		return
 	var ray := ray_from_local(pos)
 	stage.select(stage.pick(ray["origin"], ray["dir"]))
 
@@ -198,7 +210,7 @@ func _update_viewport_size() -> void:
 
 
 func _draw_overlay() -> void:
-	if cam == null:
+	if cam == null or not overlay_enabled:
 		return
 	var font := get_theme_default_font()
 	var center := Vector2(58, 64)

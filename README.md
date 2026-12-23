@@ -8,7 +8,7 @@ Mode utama: **Offline** (tanpa login/internet) dan **Online** (aset tambahan lew
 | Tahap | Isi | Status |
 |---|---|---|
 | **Stage 1** | Proyek Godot + Android, UI utama, viewport 3D, objek dasar, kontrol kamera | **Kode selesai, 120 tes otomatis lulus.** APK debug dibangun oleh CI (belum diuji di perangkat) |
-| Stage 2 | Character Library, import GLB/GLTF, skeleton | Belum dimulai |
+| **Stage 2** | Character Library, import GLB/GLTF, skeleton | **Kode selesai, 354 tes otomatis lulus** (Stage 1 tetap 120). APK dibangun oleh CI; belum diuji di perangkat |
 | Stage 3 | AnimationPlayer, Movement Library, Pose Editor, IK | Belum dimulai |
 | Stage 4 | Timeline, keyframe, blending, track editor | Belum dimulai |
 | Stage 5 | Penyimpanan proyek, Offline/Online, unduh aset | Belum dimulai |
@@ -16,7 +16,7 @@ Mode utama: **Offline** (tanpa login/internet) dan **Online** (aset tambahan lew
 | Stage 7 | Rendering, ekspor MP4/PNG, backup proyek | Belum dimulai |
 | Stage 8 | Optimasi, uji perangkat, rilis | Belum dimulai |
 
-Halaman yang fiturnya belum ada (Proyek Saya, Character/Animation/Background Library, Downloads) membuka
+Halaman yang fiturnya belum ada (Proyek Saya, Animation/Background Library, Downloads) membuka
 halaman status yang menjelaskan stage rencananya. Tidak ada tombol palsu.
 
 ### Yang berfungsi di Stage 1
@@ -29,6 +29,38 @@ halaman status yang menjelaskan stage rencananya. Tidak ada tombol palsu.
 - Kamera: orbit (1 jari), zoom (cubit), pan (2 jari), view Perspektif/Depan/Samping/Atas, mode ortografis, fokus ke objek.
 - Pilih objek dengan ketukan (uji sinar-segitiga, bukan kotak pembatas).
 - Tombol Back Android: kembali satu halaman, dan konfirmasi sebelum meninggalkan editor yang berisi objek.
+
+### Yang berfungsi di Stage 2
+
+- **Character Library** (tab Realistis / Kartun / Milik saya): 23 karakter bawaan dengan thumbnail yang dirender dan di-cache.
+  - Manusia: pria, wanita, anak laki-laki/perempuan, atletis, langsing, bertubuh besar, berjas, formal.
+  - Kartun/fantasi: kartun pria/wanita/anak, gaya film 3D, robot, elf, ork, imp.
+  - Hewan berkaki empat dengan rig sendiri: kucing, anjing, kuda.
+  - Satu model GLB berlisensi CC0 (Robot Ekspresif, 14 animasi bawaan model).
+- **Skeleton dan rig**: rig humanoid 22 tulang (nama mengikuti profil humanoid Godot) dan rig hewan 20 tulang; kulit berbobot
+  (Skeleton3D + MeshInstance3D berskin) dan `AnimationPlayer` dengan animasi dasar **Diam (idle)** dan **Berjalan** yang
+  dibuat dari kode (kaki menapak lantai). Skeleton bisa ditampilkan sebagai garis tulang dan daftar tulang hierarkis.
+- **Kustomisasi karakter prosedural**: jenis kelamin, usia, gaya, tinggi, bentuk tubuh, ukuran kepala/kaki/lengan, warna kulit/mata/rambut,
+  gaya rambut, atasan/bawahan/sepatu (gaya, warna, motif), dan tambahan (telinga elf, tanduk, taring, ekor, antena, mata menyala).
+  Simpan ke **Milik saya**, timpa, simpan sebagai baru, atur ulang, hapus (dengan konfirmasi).
+- **Impor GLB/GLTF**: dialog berkas atau jalur yang diketik. Divalidasi dulu (header, versi, ukuran ≤ 64 MB, ≤ 600 ribu segitiga,
+  ≤ 20 ribu node, URI aman: tanpa `..`, jalur absolut, atau jaringan; GLB tidak boleh merujuk berkas luar), diuji muat, lalu
+  **disalin** ke penyimpanan aplikasi. Berkas asli tidak pernah diubah. `.gltf` + `.bin` dikonversi menjadi GLB mandiri.
+- **Editor**: menu **+ Objek → Karakter…** membuka pemilih karakter; panel properti karakter memuat pilihan animasi, jeda,
+  skeleton, info, dan daftar tulang. Objek baru ditaruh di tempat kosong (tidak menumpuk). Menggandakan karakter ikut menyalin animasinya.
+- Perbaikan dari uji perangkat Stage 1: objek baru tidak lagi menumpuk di titik yang sama; ring fokus biru pada tombol toolbar dihilangkan.
+
+### Batasan yang diketahui di Stage 2
+
+- **"Realistis" = proporsi tubuh realistis dalam gaya low-poly buatan kode**, bukan foto-realistis. Untuk model detail, impor GLB sendiri.
+- Animasi yang dibuat aplikasi baru idle dan walk. Sisanya (lari, lompat, duduk, menari, melambai, editor pose, blending) ada di Stage 3-4.
+  Aplikasi **tidak** membuat animasi tulang otomatis dengan AI.
+- Model GLB impor ditampilkan apa adanya (tidak ada kustomisasi pakaian/material per bagian). Animasinya adalah milik model.
+- Memilih berkas di Android memakai `FileDialog` Godot dan izin akses penyimpanan (`READ_EXTERNAL_STORAGE` /
+  `MANAGE_EXTERNAL_STORAGE`, diminta saat ketuk Impor). **Belum diuji di perangkat**; bila dialog tidak menampilkan berkas,
+  ketik jalur penuh (mis. `/storage/emulated/0/Download/model.glb`). `MANAGE_EXTERNAL_STORAGE` dibatasi kebijakan Google Play:
+  untuk rilis toko, pemilih berkas SAF (plugin Kotlin) dijadwalkan sebelum Stage 8.
+- Performa membangun karakter di GPU/CPU ponsel belum diukur; pratinjau membangun ulang karakter 0,15 detik setelah slider berhenti.
 
 ### Batasan yang diketahui di Stage 1
 
@@ -44,7 +76,8 @@ Butuh Godot 4.3, `xvfb`, dan Mesa (`libgl1-mesa-dri`).
 ```bash
 export GODOT=/path/ke/godot          # binary Godot 4.3
 "$GODOT" --headless --path . --import  # sekali, untuk membuat cache import
-bash tests/run_tests.sh                # 120 pemeriksaan: navigasi, objek, picking, kamera, gesture, pengaturan
+bash tests/run_tests.sh                # Stage 1 (120: navigasi, objek, picking, kamera, gesture, pengaturan) + Stage 2 (354: karakter, skin, animasi, pustaka, impor, UI)
+bash tests/run_tests.sh stage2         # hanya tes Stage 2 (juga: stage1)
 bash tests/run_screenshots.sh build/screenshots   # tangkapan layar ukuran ponsel (landscape + portrait)
 ```
 

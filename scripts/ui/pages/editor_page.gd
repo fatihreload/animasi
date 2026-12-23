@@ -5,12 +5,14 @@ extends "res://scripts/ui/pages/page_base.gd"
 const ViewportPanel = preload("res://scripts/editor/viewport_panel.gd")
 const PropertiesPanel = preload("res://scripts/ui/properties_panel.gd")
 const SceneObject = preload("res://scripts/editor/scene_object.gd")
+const CharacterPicker = preload("res://scripts/ui/character_picker.gd")
 
 const VIEWS: Array[String] = ["Persp", "Front", "Side", "Top"]
 const VIEW_LABELS := {"Persp": "Perspektif", "Front": "Depan", "Side": "Samping", "Top": "Atas"}
 const ID_ORTHO := 10
 const ID_GRID := 11
 const ID_FOCUS := 12
+const ID_ADD_CHARACTER := 100
 const NARROW_WIDTH := 560.0  # di bawah ini nama proyek disembunyikan agar toolbar muat
 
 var _project_name := ""
@@ -25,6 +27,8 @@ var _name_label: Label
 var _view_popup: PopupMenu
 var _props_btn: Button
 var _exit_dialog: ConfirmationDialog
+var _picker: PanelContainer
+var _error_dialog: AcceptDialog
 
 
 func _ready() -> void:
@@ -58,7 +62,7 @@ func _ready() -> void:
 	_body.add_child(_vp)
 
 	_hint = Label.new()
-	_hint.text = "Scene kosong\nTambahkan objek lewat menu  + Objek"
+	_hint.text = "Scene kosong\nTambahkan karakter atau objek lewat menu  + Objek"
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_hint.theme_type_variation = "SubtleLabel"
@@ -70,6 +74,17 @@ func _ready() -> void:
 	_body.add_child(_props)
 	_props.setup(_vp.stage)
 	_props.close_requested.connect(func(): _set_props_open(false))
+
+	_picker = CharacterPicker.new()
+	_picker.visible = false
+	_body.add_child(_picker)
+	_picker.entry_chosen.connect(_on_character_chosen)
+	_picker.closed.connect(_layout)
+
+	_error_dialog = AcceptDialog.new()
+	_error_dialog.title = "Tidak bisa menambahkan"
+	_error_dialog.ok_button_text = "Mengerti"
+	add_child(_error_dialog)
 
 	_exit_dialog = ConfirmationDialog.new()
 	_exit_dialog.title = "Keluar dari editor?"
@@ -89,8 +104,16 @@ func _ready() -> void:
 	_set_props_open(_props_open)
 	_layout()
 
+	# Datang dari halaman detail karakter: langsung taruh karakter di adegan.
+	if args.get("character_entry") is Dictionary:
+		add_character_entry(args["character_entry"])
+		_vp.focus_selected()
+
 
 func on_back_requested() -> bool:
+	if _picker != null and _picker.visible:
+		_picker.close_picker()
+		return true
 	_request_exit()
 	return true
 
@@ -113,6 +136,7 @@ func _build_toolbar() -> Control:
 	home.text = "‹"
 	home.tooltip_text = "Kembali ke Home"
 	home.theme_type_variation = "ToolButton"
+	home.focus_mode = Control.FOCUS_NONE
 	home.custom_minimum_size = Vector2(44, 0)
 	home.pressed.connect(_request_exit)
 	row.add_child(home)
@@ -130,8 +154,11 @@ func _build_toolbar() -> Control:
 	add.name = "AddObjectMenu"
 	add.text = "+ Objek"
 	add.flat = false  # MenuButton bawaannya datar; toolbar memakai tombol berkotak
+	add.focus_mode = Control.FOCUS_NONE
 	add.theme_type_variation = "ToolMenu"
 	var add_popup := add.get_popup()
+	add_popup.add_item("Karakter…", ID_ADD_CHARACTER)
+	add_popup.add_separator()
 	var idx := 0
 	for type in SceneObject.TYPES:
 		add_popup.add_item(SceneObject.TYPES[type], idx)
@@ -143,6 +170,7 @@ func _build_toolbar() -> Control:
 	view.name = "ViewMenu"
 	view.text = "Tampilan"
 	view.flat = false
+	view.focus_mode = Control.FOCUS_NONE
 	view.theme_type_variation = "ToolMenu"
 	_view_popup = view.get_popup()
 	for i in VIEWS.size():
@@ -160,6 +188,7 @@ func _build_toolbar() -> Control:
 	_props_btn.name = "PropertiesButton"
 	_props_btn.text = "Properti"
 	_props_btn.toggle_mode = true
+	_props_btn.focus_mode = Control.FOCUS_NONE
 	_props_btn.theme_type_variation = "ToolButton"
 	_props_btn.toggled.connect(func(on: bool): _set_props_open(on))
 	row.add_child(_props_btn)
@@ -183,10 +212,34 @@ func _on_view_menu(id: int) -> void:
 
 
 func _on_add_object(id: int) -> void:
+	if id == ID_ADD_CHARACTER:
+		open_character_picker()
+		return
 	var types: Array = SceneObject.TYPES.keys()
 	if id < 0 or id >= types.size():
 		return
 	_vp.stage.add_object(types[id], _vp.spawn_point())
+
+
+func open_character_picker() -> void:
+	_picker.open_picker()
+	_layout()
+
+
+func _on_character_chosen(entry: Dictionary) -> void:
+	if add_character_entry(entry):
+		_picker.close_picker()
+		_vp.focus_selected()
+
+
+## Tambahkan karakter ke adegan; bila gagal tampilkan pesan. Return true jika berhasil.
+func add_character_entry(entry: Dictionary) -> bool:
+	var r: Dictionary = _vp.stage.add_character(entry, _vp.spawn_point())
+	if not r["ok"]:
+		_error_dialog.dialog_text = "Karakter \"%s\" gagal dimuat:\n%s" % [str(entry.get("name", "?")), str(r.get("error", "kesalahan tidak diketahui"))]
+		_error_dialog.popup_centered()
+		return false
+	return true
 
 
 func _request_exit() -> void:
@@ -231,6 +284,16 @@ func _layout() -> void:
 	_vp.size = rect.size
 	_hint.position = rect.position
 	_hint.size = rect.size
+	# Pemilih karakter: lembar kanan di landscape, lembar bawah di portrait (menutupi panel properti).
+	if _picker != null and _picker.visible:
+		if w >= h:
+			var cw := minf(clampf(w * 0.5, 360.0, 560.0), w * 0.7)
+			_picker.position = Vector2(w - cw, 0)
+			_picker.size = Vector2(cw, h)
+		else:
+			var ch := minf(clampf(h * 0.68, 320.0, 760.0), h * 0.9)
+			_picker.position = Vector2(0, h - ch)
+			_picker.size = Vector2(w, ch)
 
 
 func _update_hint() -> void:

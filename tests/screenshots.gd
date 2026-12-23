@@ -47,7 +47,7 @@ func _run() -> void:
 	await _shot("02_new_project")
 	_main.go_to("settings")
 	await _shot("03_settings")
-	_main.go_to("characters")
+	_main.go_to("animations")
 	await _shot("04_placeholder")
 
 	_main.go_to("editor", {"project_name": "Adegan Uji"})
@@ -80,5 +80,74 @@ func _run() -> void:
 
 	ed.find_child("AddObjectMenu", true, false).show_popup()
 	await _shot("11_editor_add_menu")
+	ed.find_child("AddObjectMenu", true, false).get_popup().hide()
 
+	await _stage2_shots()
 	quit()
+
+
+# ------------------------------------------------------------------ Stage 2
+
+func _stage2_shots() -> void:
+	var Library = load("res://scripts/characters/character_library.gd")
+
+	_main.go_to("characters")
+	await _shot("12_characters_realistic")
+	var page := _editor()
+	page.grid.set_tab("cartoon")
+	await _shot("13_characters_cartoon")
+
+	# Impor model GLB contoh (CC0) lewat jalur impor sungguhan, lalu tampilkan tab Milik saya.
+	var tmp := "user://shot_sample.glb"
+	var bytes := FileAccess.get_file_as_bytes("res://assets/characters/robot_expressive.glbdata")
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	f.store_buffer(bytes)
+	f.close()
+	await page.import_file(ProjectSettings.globalize_path(tmp))
+	await _shot("14_characters_mine")
+
+	var woman: Dictionary = Library.find("real_woman")
+	_main.go_to("character_detail", {"entry": woman})
+	await _shot("15_detail_human")
+	var detail := _editor()
+	detail.play("walk")
+	detail._skel_check.button_pressed = true
+	await _shot("16_detail_walk_skeleton")
+	detail._scroll.scroll_vertical = 900
+	await _shot("17_detail_controls_scrolled")
+
+	_main.go_to("character_detail", {"entry": Library.find("quad_horse")})
+	await _shot("18_detail_horse")
+
+	var mine: Array = Library.entries_in("mine")
+	if not mine.is_empty():
+		_main.go_to("character_detail", {"entry": mine[0]})
+		await _shot("19_detail_glb")
+		var d2 := _editor()
+		d2.play("Dance")
+		await _shot("20_detail_glb_dance")
+
+	_main.go_to("character_detail", {"new": true})
+	await _shot("21_detail_new")
+
+	_main.go_to("editor", {"project_name": "Adegan Karakter"})
+	var ed2 := _editor()
+	ed2.add_character_entry(Library.find("real_man"))
+	ed2.add_character_entry(Library.find("cart_woman"))
+	ed2.add_character_entry(Library.find("quad_dog"))
+	ed2.add_character_entry(Library.find("robot_blue"))
+	ed2._vp.focus_selected()
+	ed2._set_props_open(true)
+	await _shot("22_editor_characters")
+	ed2.open_character_picker()
+	await _shot("23_editor_picker")
+	ed2._picker.close_picker()
+	ed2._vp.stage.select(ed2._vp.stage.objects[0])
+	ed2._props._skel_chk.button_pressed = true
+	await _shot("24_editor_skeleton_on")
+
+	# bersihkan impor contoh
+	for e in Library.user_entries():
+		if e["source"] == "imported":
+			Library.delete_user_entry(e["id"])
+	DirAccess.remove_absolute(tmp)
