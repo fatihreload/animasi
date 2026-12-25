@@ -9,6 +9,7 @@ const PlaceholderPage = preload("res://scripts/ui/pages/placeholder_page.gd")
 const EditorPage = preload("res://scripts/ui/pages/editor_page.gd")
 const CharactersPage = preload("res://scripts/ui/pages/characters_page.gd")
 const CharacterDetailPage = preload("res://scripts/ui/pages/character_detail_page.gd")
+const AnimationsPage = preload("res://scripts/ui/pages/animations_page.gd")
 
 # Halaman yang belum punya fitur penuh: dijelaskan jujur lewat PlaceholderPage.
 const PLACEHOLDERS := {
@@ -18,12 +19,6 @@ const PLACEHOLDERS := {
 		"summary": "Daftar proyek tersimpan akan muncul di sini, lengkap dengan buka, gandakan, hapus, impor, dan ekspor.",
 		"empty_note": "Belum ada proyek tersimpan. Penyimpanan proyek belum diimplementasikan.",
 		"planned": ["Buka dan lanjutkan proyek", "Gandakan proyek", "Hapus dengan peringatan", "Impor dan ekspor proyek", "Autosave dan backup"],
-	},
-	"animations": {
-		"title": "Animation Library",
-		"stage": "Stage 3",
-		"summary": "Gerakan siap pakai dan editor pose.",
-		"planned": ["Idle, jalan, lari, lompat, duduk, menari, melambai", "Penggabungan dan blending gerakan", "Editor pose dan IK dasar"],
 	},
 	"backgrounds": {
 		"title": "Background Library",
@@ -89,6 +84,8 @@ func _make_page(page_id: String, page_args: Dictionary) -> Control:
 			page = CharactersPage.new()
 		"character_detail":
 			page = CharacterDetailPage.new()
+		"animations":
+			page = AnimationsPage.new()
 		_:
 			if PLACEHOLDERS.has(page_id):
 				page = PlaceholderPage.new()

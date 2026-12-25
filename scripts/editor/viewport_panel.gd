@@ -28,6 +28,20 @@ var overlay_enabled := true:
 		if _overlay != null:
 			_overlay.queue_redraw()
 
+## Alat interaktif opsional (mis. gizmo pose). Antarmuka: try_grab(pos)->bool, drag_to(pos), release(),
+## draw_overlay(canvas), dan sinyal redraw_requested. Bila try_grab mengembalikan true, geseran jari
+## dikirim ke alat (bukan memutar kamera).
+var tool: Object = null:
+	set(v):
+		if tool != null and is_instance_valid(tool) and tool.has_signal("redraw_requested") and tool.redraw_requested.is_connected(_on_tool_redraw):
+			tool.redraw_requested.disconnect(_on_tool_redraw)
+		_cancel_tool_drag()
+		tool = v
+		if tool != null and tool.has_signal("redraw_requested"):
+			tool.redraw_requested.connect(_on_tool_redraw)
+		if _overlay != null:
+			_overlay.queue_redraw()
+
 var _vp: SubViewport
 var _tex: TextureRect
 var _overlay: Control
@@ -38,6 +52,8 @@ var _tap_time := 0
 var _tap_valid := false
 var _pinch_dist := 0.0
 var _pinch_mid := Vector2.ZERO
+var _tool_dragging := false
+var _tool_touch := -1
 
 
 func _init() -> void:
@@ -121,6 +137,16 @@ func ray_from_local(pos: Vector2) -> Dictionary:
 	return {"origin": cam.project_ray_origin(p), "dir": cam.project_ray_normal(p)}
 
 
+## Posisi dunia -> koordinat lokal panel (satuan UI). Mengembalikan Vector2(INF, INF) bila di belakang kamera.
+func world_to_local(p: Vector3) -> Vector2:
+	if cam.is_position_behind(p):
+		return Vector2(INF, INF)
+	var px := cam.unproject_position(p)
+	if _vp.size.x <= 0 or _vp.size.y <= 0:
+		return px
+	return Vector2(px.x * size.x / float(_vp.size.x), px.y * size.y / float(_vp.size.y))
+
+
 # ------------------------------------------------------------ input
 
 func _gui_input(event: InputEvent) -> void:
@@ -134,8 +160,17 @@ func _gui_input(event: InputEvent) -> void:
 				cam.zoom(0.9)
 			elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 				cam.zoom(1.1)
+		if event.button_index == MOUSE_BUTTON_LEFT and tool != null and event.device != InputEvent.DEVICE_ID_EMULATION:
+			if event.pressed:
+				_tool_touch = -2
+				_tool_dragging = tool.try_grab(event.position)
+			elif _tool_dragging:
+				_tool_dragging = false
+				tool.release()
 	elif event is InputEventMouseMotion:
-		if event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+		if _tool_dragging and _tool_touch == -2 and event.device != InputEvent.DEVICE_ID_EMULATION and (event.button_mask & MOUSE_BUTTON_MASK_LEFT):
+			tool.drag_to(event.position)
+		elif event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
 			cam.orbit(event.relative)
 		elif event.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
 			cam.pan(event.relative, size.y)
@@ -150,10 +185,21 @@ func _on_touch(e: InputEventScreenTouch) -> void:
 			_tap_start = e.position
 			_tap_time = Time.get_ticks_msec()
 			_tap_valid = true
+			# Alat (gizmo pose) mendapat kesempatan pertama menangkap sentuhan satu jari.
+			if tool != null and tool.try_grab(e.position):
+				_tool_dragging = true
+				_tool_touch = e.index
+				_tap_valid = false
 		else:
+			_cancel_tool_drag()
 			_tap_valid = false
 		_pinch_dist = 0.0
 	else:
+		if _tool_dragging and e.index == _tool_touch:
+			_touches.erase(e.index)
+			_cancel_tool_drag()
+			_tap_valid = false
+			return
 		var was_single := _touches.size() == 1
 		_touches.erase(e.index)
 		var quick := Time.get_ticks_msec() - _tap_time <= TAP_MAX_MS
@@ -165,6 +211,9 @@ func _on_touch(e: InputEventScreenTouch) -> void:
 
 func _on_drag(e: InputEventScreenDrag) -> void:
 	_touches[e.index] = e.position
+	if _tool_dragging and e.index == _tool_touch:
+		tool.drag_to(e.position)
+		return
 	if _touches.size() == 1:
 		if _tap_valid and e.position.distance_to(_tap_start) > TAP_MAX_MOVE:
 			_tap_valid = false
@@ -182,6 +231,18 @@ func _on_drag(e: InputEventScreenDrag) -> void:
 		cam.pan(mid - _pinch_mid, size.y)
 	_pinch_dist = dist
 	_pinch_mid = mid
+
+
+func _cancel_tool_drag() -> void:
+	if _tool_dragging and tool != null and is_instance_valid(tool):
+		tool.release()
+	_tool_dragging = false
+	_tool_touch = -1
+
+
+func _on_tool_redraw() -> void:
+	if _overlay != null:
+		_overlay.queue_redraw()
 
 
 func _handle_tap(pos: Vector2) -> void:
@@ -210,7 +271,11 @@ func _update_viewport_size() -> void:
 
 
 func _draw_overlay() -> void:
-	if cam == null or not overlay_enabled:
+	if cam == null:
+		return
+	if tool != null and is_instance_valid(tool):
+		tool.draw_overlay(_overlay)
+	if not overlay_enabled:
 		return
 	var font := get_theme_default_font()
 	var center := Vector2(58, 64)

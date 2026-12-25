@@ -41,13 +41,17 @@ func _run() -> void:
 	var a := OS.get_cmdline_user_args()
 	if a.size() >= 2:
 		root.content_scale_factor = a[1].to_float()
+	if OS.get_environment("SHOTS_ONLY") == "3":
+		await _stage3_shots()
+		quit()
+		return
 	await _shot("01_home")
 
 	_main.go_to("new_project")
 	await _shot("02_new_project")
 	_main.go_to("settings")
 	await _shot("03_settings")
-	_main.go_to("animations")
+	_main.go_to("backgrounds")
 	await _shot("04_placeholder")
 
 	_main.go_to("editor", {"project_name": "Adegan Uji"})
@@ -83,6 +87,7 @@ func _run() -> void:
 	ed.find_child("AddObjectMenu", true, false).get_popup().hide()
 
 	await _stage2_shots()
+	await _stage3_shots()
 	quit()
 
 
@@ -151,3 +156,89 @@ func _stage2_shots() -> void:
 		if e["source"] == "imported":
 			Library.delete_user_entry(e["id"])
 	DirAccess.remove_absolute(tmp)
+
+
+# ------------------------------------------------------------------ Stage 3
+
+func _stage3_shots() -> void:
+	var Library = load("res://scripts/characters/character_library.gd")
+	const PoseStoreS = preload("res://scripts/animation/pose_store.gd")
+	const PoseDataS = preload("res://scripts/animation/pose_data.gd")
+	const CustomClipS = preload("res://scripts/animation/custom_clip.gd")
+	const FileUtilsS = preload("res://scripts/core/file_utils.gd")
+	PoseStoreS.base_dir = "user://shot_store"
+	FileUtilsS.remove_dir_recursive("user://shot_store")
+
+	# klip kustom contoh supaya daftar 'Gerakan kustom saya' terisi
+	var probe = Library.instantiate(Library.find("real_man"), 1)["object"]
+	root.add_child(probe)
+	await process_frame
+	var sk: Skeleton3D = probe.skeleton
+	var p0: Dictionary = PoseDataS.capture(sk)
+	sk.set_bone_pose_rotation(sk.find_bone("RightUpperArm"), Quaternion.from_euler(Vector3(0, 0, -1.3)))
+	sk.set_bone_pose_rotation(sk.find_bone("RightLowerArm"), Quaternion.from_euler(Vector3(-0.6, 0, 0)))
+	var p1: Dictionary = PoseDataS.capture(sk)
+	probe.queue_free()
+	var kd: Dictionary = CustomClipS.new_keys_doc("humanoid", "Angkat tangan kanan")
+	CustomClipS.add_key(kd, 0.0, p0)
+	CustomClipS.add_key(kd, 0.8, p1)
+	kd["loop"] = true
+	PoseStoreS.save_clip(kd)
+
+	# --- Animation Library
+	_main.go_to("animations")
+	var pg := _editor()
+	for i in 12:
+		await process_frame
+	await _shot("30_animations_idle")
+	pg.play("dance")
+	for i in 20:
+		await process_frame
+	await _shot("31_animations_dance")
+	pg._scroll.scroll_vertical = 700
+	await _shot("32_animations_scrolled")
+	pg._scroll.scroll_vertical = 1500
+	await _shot("33_animations_mix_card")
+	pg._scroll.scroll_vertical = 0
+	var copt: OptionButton = pg.find_child("CharacterOption", true, false)
+	for i in copt.item_count:
+		if copt.get_item_text(i).contains("Anjing"):
+			copt.select(i)
+			copt.item_selected.emit(i)
+	for i in 8:
+		await process_frame
+	pg.play("run")
+	for i in 14:
+		await process_frame
+	await _shot("34_animations_dog_run")
+
+	# --- Mode Pose di editor
+	_main.go_to("editor", {"project_name": "Adegan Pose", "character_entry": Library.find("real_man")})
+	for i in 6:
+		await process_frame
+	var ed := _editor()
+	ed.enter_pose_mode()
+	var sess = ed._pose_session
+	var panel = ed._pose_panel
+	sess.select_bone("RightUpperArm")
+	sess.set_euler("RightUpperArm", Vector3(0.0, 0.0, deg_to_rad(-75.0)))
+	sess.set_euler("RightLowerArm", Vector3(deg_to_rad(-50.0), 0.0, 0.0))
+	await _shot("35_pose_fk")
+	panel._show_tab(1)
+	sess.set_pinned("LeftArm", true)
+	sess.set_pinned("RightLeg", true)
+	sess.drag_ik("LeftArm", sess.limb_end_position("LeftArm") + Vector3(0.15, 0.35, 0.25))
+	await _shot("36_pose_ik")
+	panel._show_tab(2)
+	(panel.find_child("PoseNameEdit", true, false) as LineEdit).text = "Tangan terangkat"
+	panel.find_child("SavePoseButton", true, false).pressed.emit()
+	await _shot("37_pose_saved")
+	panel._show_tab(3)
+	(panel.find_child("ClipNameEdit", true, false) as LineEdit).text = "Angkat dan turun"
+	panel.find_child("AddKeyButton", true, false).pressed.emit()
+	sess.reset_all()
+	panel._key_time.set_value_silent(1.0)
+	panel.find_child("AddKeyButton", true, false).pressed.emit()
+	await _shot("38_pose_clip_keys")
+	ed.exit_pose_mode()
+	FileUtilsS.remove_dir_recursive("user://shot_store")

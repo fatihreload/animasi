@@ -271,7 +271,7 @@ func _test_animations() -> void:
 	root.add_child(obj)
 	await _frames(2)
 	var names: Array[String] = obj.animation_names()
-	check(names.has("idle") and names.has("walk") and names.size() == 2, "animasi idle dan walk tersedia: %s" % str(names))
+	check(names.has("idle") and names.has("walk") and names.size() >= 2, "animasi idle dan walk tersedia: %s" % str(names))
 	check(obj.animation_label("idle") == "Diam (idle)" and obj.animation_label("walk") == "Berjalan", "label animasi Bahasa Indonesia")
 	var walk: Animation = obj.anim_player.get_animation("walk")
 	check(walk.loop_mode == Animation.LOOP_LINEAR and is_equal_approx(walk.length, 1.0), "walk berulang, durasi 1 detik")
@@ -777,7 +777,7 @@ func _test_ui_detail_page() -> void:
 	d._skel_check.button_pressed = true
 	check(d.preview_object.is_skeleton_visible(), "toggle skeleton menampilkan tulang")
 	var info: String = d._info_label.text
-	check(info.contains("Tulang: 22") and info.contains("Animasi: 2"), "info menampilkan 22 tulang dan 2 animasi")
+	check(info.contains("Tulang: 22") and info.contains("Animasi: 10"), "info menampilkan 22 tulang dan 10 animasi (Stage 3)")
 
 	# Kustomisasi: pratinjau dibangun ulang dan status animasi/skeleton dipertahankan.
 	var h0: float = d.preview_object.get_aabb().size.y
@@ -925,7 +925,7 @@ func _test_ui_editor() -> void:
 	var props: Control = ed._props
 	check(props._char_box.visible and not props._material_box.visible, "panel properti: bagian karakter tampil, material disembunyikan")
 	check(props._type_label.text == "Tipe: Karakter", "tipe objek ditulis 'Karakter'")
-	check(props._anim_opt.item_count == 3, "daftar animasi: pose awal + 2 animasi (%d item)" % props._anim_opt.item_count)
+	check(props._anim_opt.item_count == 11, "daftar animasi: pose awal + 10 animasi (%d item)" % props._anim_opt.item_count)
 	var walk_idx := -1
 	for i in props._anim_opt.item_count:
 		if props._anim_opt.get_item_text(i) == "Berjalan":
@@ -1038,7 +1038,7 @@ func _test_ui_layout_and_buttons() -> void:
 	check(dead2.is_empty(), "tanpa tombol mati di pemilih karakter %s" % str(dead2))
 	# Home: Character Library bukan lagi placeholder.
 	var home: Control = await _go("home")
-	check(home.find_child("Tile_characters", true, false) != null and str(home.find_children("*", "Label", true, false).map(func(l): return l.text)).contains("Stage 2"), "Home: kartu Character Library ada dan lencana Stage 2")
+	check(home.find_child("Tile_characters", true, false) != null and str(home.find_children("*", "Label", true, false).map(func(l): return l.text)).contains("Stage 3"), "Home: kartu Character Library ada dan lencana Stage 3")
 
 
 # ------------------------------------------------------------------ konfigurasi rilis

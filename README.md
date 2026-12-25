@@ -7,16 +7,16 @@ Mode utama: **Offline** (tanpa login/internet) dan **Online** (aset tambahan lew
 
 | Tahap | Isi | Status |
 |---|---|---|
-| **Stage 1** | Proyek Godot + Android, UI utama, viewport 3D, objek dasar, kontrol kamera | **Kode selesai, 120 tes otomatis lulus.** APK debug dibangun oleh CI (belum diuji di perangkat) |
-| **Stage 2** | Character Library, import GLB/GLTF, skeleton | **Kode selesai, 354 tes otomatis lulus** (Stage 1 tetap 120). APK dibangun oleh CI; belum diuji di perangkat |
-| Stage 3 | AnimationPlayer, Movement Library, Pose Editor, IK | Belum dimulai |
+| **Stage 1** | Proyek Godot + Android, UI utama, viewport 3D, objek dasar, kontrol kamera | **Kode selesai, 120 tes otomatis lulus.** APK debug dibangun oleh CI; sudah dicoba pengguna di perangkat |
+| **Stage 2** | Character Library, import GLB/GLTF, skeleton | **Kode selesai, 357 tes otomatis lulus.** Sudah dicoba pengguna di perangkat |
+| **Stage 3** | AnimationPlayer, Movement Library, Pose Editor, IK, Animation Library, blending | **Kode selesai, 432 tes otomatis lulus** (Stage 1: 120, Stage 2: 357). APK dibangun oleh CI; **belum diuji di perangkat** |
 | Stage 4 | Timeline, keyframe, blending, track editor | Belum dimulai |
 | Stage 5 | Penyimpanan proyek, Offline/Online, unduh aset | Belum dimulai |
 | Stage 6 | Animasi kamera, lighting, environment, audio | Belum dimulai |
 | Stage 7 | Rendering, ekspor MP4/PNG, backup proyek | Belum dimulai |
 | Stage 8 | Optimasi, uji perangkat, rilis | Belum dimulai |
 
-Halaman yang fiturnya belum ada (Proyek Saya, Animation/Background Library, Downloads) membuka
+Halaman yang fiturnya belum ada (Proyek Saya, Background Library, Downloads) membuka
 halaman status yang menjelaskan stage rencananya. Tidak ada tombol palsu.
 
 ### Yang berfungsi di Stage 1
@@ -50,10 +50,38 @@ halaman status yang menjelaskan stage rencananya. Tidak ada tombol palsu.
   skeleton, info, dan daftar tulang. Objek baru ditaruh di tempat kosong (tidak menumpuk). Menggandakan karakter ikut menyalin animasinya.
 - Perbaikan dari uji perangkat Stage 1: objek baru tidak lagi menumpuk di titik yang sama; ring fokus biru pada tombol toolbar dihilangkan.
 
+### Yang berfungsi di Stage 3
+
+Rincian lengkap, format data, dan batasan: [`docs/STAGE3.md`](docs/STAGE3.md).
+
+- **Movement Library**: 10 gerakan untuk karakter humanoid (diam, berjalan, berlari, melompat, duduk, berdiri, menari, melambai,
+  berputar, berbicara) dan 7 untuk hewan berkaki empat. Dibuat dari kode, di tempat, kaki menapak lantai; diuji pada 5 tubuh
+  humanoid dan kucing/anjing/kuda (tidak menembus lantai, loop mulus, tanpa lonjakan sendi).
+- **Mode Pose** (tombol di panel properti karakter): sentuh titik sendi di viewport untuk memilih, atur rotasi dengan slider
+  (**FK**), batas gerak anatomi (bisa dimatikan), cermin kiri-kanan, geser pinggul, **IK dua tulang** untuk tangan dan kaki
+  (seret belah ketupat oranye, kunci anggota gerak, putar arah siku/lutut), undo/redo.
+- **Pose dan gerakan kustom**: simpan/terapkan/cermin/hapus pose; susun gerakan dari pose kunci dan simpan. Tersimpan di folder
+  aplikasi, divalidasi, ditulis atomik, tidak pernah dihapus/ditimpa tanpa konfirmasi.
+- **Animation Library** (halaman nyata menggantikan halaman status): pratinjau gerakan pada karakter pilihan, jeda, ulangi, kecepatan,
+  geser waktu, **blend** antar gerakan, **campuran per bagian tubuh** (mis. berjalan sambil melambai), kelola gerakan kustom,
+  dan "Gunakan di editor 3D".
+- Perbaikan dari pengukuran ukuran ponsel: panel dan halaman baru diuji pada 360x780 dan 889x400 satuan UI (ukuran layar ponsel
+  sebenarnya), bukan hanya pada jendela desktop.
+
+### Batasan yang diketahui di Stage 3
+
+- Gerakan bawaan **prosedural dan di tempat**, bukan animasi tangan/mocap. Aplikasi **tidak** membuat animasi tulang otomatis dengan AI.
+  "Duduk" tanpa kursi. Tidak ada animasi wajah/bibir.
+- Batas sendi dan IK hanya untuk rig Fati-X (humanoid/hewan). IK sendiri tidak memaksa batas sendi.
+- Model GLB impor: hanya FK di Mode Pose; tidak bisa memakai gerakan pustaka (belum ada retargeting).
+- Pose/gerakan kustom belum menjadi bagian file proyek (Stage 5); timeline lengkap dengan kurva dan track editor adalah Stage 4.
+- **Belum diuji di perangkat Android.** Titik sendi berukuran sentuh (radius 30 px) tetapi akurasi sentuhan di layar kecil dan
+  performa ponsel kelas bawah perlu dicoba langsung.
+
 ### Batasan yang diketahui di Stage 2
 
 - **"Realistis" = proporsi tubuh realistis dalam gaya low-poly buatan kode**, bukan foto-realistis. Untuk model detail, impor GLB sendiri.
-- Animasi yang dibuat aplikasi baru idle dan walk. Sisanya (lari, lompat, duduk, menari, melambai, editor pose, blending) ada di Stage 3-4.
+- Pada Stage 2 hanya ada idle dan walk; gerakan lain, editor pose, dan blending ditambahkan di Stage 3 (lihat di atas).
   Aplikasi **tidak** membuat animasi tulang otomatis dengan AI.
 - Model GLB impor ditampilkan apa adanya (tidak ada kustomisasi pakaian/material per bagian). Animasinya adalah milik model.
 - Memilih berkas di Android memakai `FileDialog` Godot dan izin akses penyimpanan (`READ_EXTERNAL_STORAGE` /
@@ -66,8 +94,8 @@ halaman status yang menjelaskan stage rencananya. Tidak ada tombol palsu.
 
 - **Isi editor belum tersimpan.** Penyimpanan proyek ada di Stage 5; editor memperingatkan sebelum keluar.
 - Belum ada gizmo transformasi di viewport; objek dipindah lewat panel properti.
-- **Belum diuji di perangkat Android sungguhan.** Pengujian otomatis memakai Godot + OpenGL software (Mesa).
-  Performa GPU ponsel, sentuhan nyata, dan notch belum terverifikasi.
+- Pengujian otomatis memakai Godot + OpenGL software (Mesa). Stage 1 dan 2 sudah dicoba pengguna di perangkat,
+  tetapi performa GPU ponsel kelas bawah dan notch belum diukur secara sistematis.
 
 ## Menjalankan tes
 
@@ -76,9 +104,11 @@ Butuh Godot 4.3, `xvfb`, dan Mesa (`libgl1-mesa-dri`).
 ```bash
 export GODOT=/path/ke/godot          # binary Godot 4.3
 "$GODOT" --headless --path . --import  # sekali, untuk membuat cache import
-bash tests/run_tests.sh                # Stage 1 (120: navigasi, objek, picking, kamera, gesture, pengaturan) + Stage 2 (354: karakter, skin, animasi, pustaka, impor, UI)
-bash tests/run_tests.sh stage2         # hanya tes Stage 2 (juga: stage1)
+bash tests/run_tests.sh                # Stage 1 (120: navigasi, objek, picking, kamera, gesture, pengaturan) + Stage 2 (357: karakter, skin, animasi, pustaka, impor, UI)
+                                       # + Stage 3 (432: gerakan, pose, batas sendi, IK, penyimpanan, campuran, Mode Pose, Animation Library, tata letak ponsel)
+bash tests/run_tests.sh stage3         # hanya tes Stage 3 (juga: stage1, stage2); sekitar 2 menit
 bash tests/run_screenshots.sh build/screenshots   # tangkapan layar ukuran ponsel (landscape + portrait)
+SHOTS_ONLY=3 bash tests/run_screenshots.sh build/screenshots   # hanya halaman Stage 3
 ```
 
 Jangan memakai `--headless` untuk tes: jendela headless tidak bisa diubah ukurannya dan renderer-nya dummy.
@@ -130,13 +160,16 @@ export_presets.cfg       preset export Android (arm64-v8a, min SDK bawaan Godot 
 scenes/main.tscn         satu scene root; halaman dibuat dari kode
 scripts/core/            pengaturan aplikasi (autoload), skala layar, safe area
 scripts/editor/          kamera orbit, grid/sumbu, objek 3D, dunia (stage), panel viewport + gesture
+scripts/characters/      rig, pembangun karakter, pustaka, impor GLB, gerakan bawaan (basic_animations, human_motions, quad_motions)
+scripts/animation/       data pose, batas sendi, IK dua tulang, penyimpanan pose/klip kustom, pencampur gerakan
+scripts/pose/            sesi dan gizmo Mode Pose
 scripts/ui/              tema, navigasi (main.gd), panel properti, input angka
 scripts/ui/pages/        Home, Proyek Baru, Settings, Editor, halaman status
 scripts/ci/              pemasangan Godot/SDK dan verifikasi APK untuk CI
 tests/                   tes otomatis dan tangkapan layar
 ```
 
-Modul berikutnya (`characters`, `animation`, `rigging`, `timeline`, `audio`, `storage`, `online`, `render`)
+Modul berikutnya (`timeline`, `audio`, `storage`, `online`, `render`)
 akan ditambahkan sebagai folder terpisah di `scripts/` pada stage masing-masing.
 
 ## Catatan teknis untuk stage berikutnya

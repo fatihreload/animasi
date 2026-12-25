@@ -8,7 +8,7 @@ const ENTRIES: Array = [
 	["new_project", "Proyek Baru", "Mulai proyek animasi dan buka editor 3D.", true],
 	["my_projects", "Proyek Saya", "Buka, gandakan, atau hapus proyek.", true],
 	["characters", "Character Library", "Karakter realistis dan kartun.", true],
-	["animations", "Animation Library", "Gerakan dan animasi siap pakai.", true],
+	["animations", "Animation Library", "Gerakan siap pakai, blend, dan campuran.", true],
 	["backgrounds", "Background Library", "Lingkungan dan latar 3D.", true],
 	["downloads", "Downloads", "Aset online yang sudah diunduh.", true],
 	["settings", "Settings", "Kualitas grafis dan tampilan.", true],
@@ -26,7 +26,7 @@ func _ready() -> void:
 	hero.add_child(make_label(
 		"Mode Offline aktif. Tidak perlu login atau internet untuk membuat dan menyunting.", "SubtleLabel"))
 	var badge := Label.new()
-	badge.text = "● OFFLINE  ·  v%s  ·  Stage 2" % Settings.APP_VERSION
+	badge.text = "● OFFLINE  ·  v%s  ·  Stage 3" % Settings.APP_VERSION
 	badge.add_theme_color_override("font_color", AppTheme.OK)
 	hero.add_child(badge)
 

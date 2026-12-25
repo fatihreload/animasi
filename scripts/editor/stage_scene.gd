@@ -67,6 +67,7 @@ func add_character(entry: Dictionary, at: Vector3 = Vector3.ZERO) -> Dictionary:
 	if not r["ok"]:
 		return r
 	var obj = r["object"]
+	obj.load_custom_clips()  # gerakan kustom dari editor pose / Animation Library (hanya rig Fati-X)
 	obj.display_name = _unique_name(obj.display_name)
 	obj.name = _node_name(obj.display_name)
 	add_child(obj)

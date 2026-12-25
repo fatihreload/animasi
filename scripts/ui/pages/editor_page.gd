@@ -6,6 +6,9 @@ const ViewportPanel = preload("res://scripts/editor/viewport_panel.gd")
 const PropertiesPanel = preload("res://scripts/ui/properties_panel.gd")
 const SceneObject = preload("res://scripts/editor/scene_object.gd")
 const CharacterPicker = preload("res://scripts/ui/character_picker.gd")
+const PosePanel = preload("res://scripts/ui/pose_panel.gd")
+const PoseSession = preload("res://scripts/pose/pose_session.gd")
+const PoseGizmo = preload("res://scripts/pose/pose_gizmo.gd")
 
 const VIEWS: Array[String] = ["Persp", "Front", "Side", "Top"]
 const VIEW_LABELS := {"Persp": "Perspektif", "Front": "Depan", "Side": "Samping", "Top": "Atas"}
@@ -29,6 +32,10 @@ var _props_btn: Button
 var _exit_dialog: ConfirmationDialog
 var _picker: PanelContainer
 var _error_dialog: AcceptDialog
+var _pose_panel: PanelContainer
+var _pose_session
+var _pose_gizmo
+var _pose_char: Node3D
 
 
 func _ready() -> void:
@@ -74,6 +81,7 @@ func _ready() -> void:
 	_body.add_child(_props)
 	_props.setup(_vp.stage)
 	_props.close_requested.connect(func(): _set_props_open(false))
+	_props.pose_mode_requested.connect(enter_pose_mode)
 
 	_picker = CharacterPicker.new()
 	_picker.visible = false
@@ -97,6 +105,7 @@ func _ready() -> void:
 	add_child(_exit_dialog)
 
 	_vp.stage.objects_changed.connect(_update_hint)
+	_vp.stage.objects_changed.connect(_check_pose_character)
 	_vp.cam.view_changed.connect(_sync_view_menu)
 	_body.resized.connect(_layout)
 	_update_hint()
@@ -106,7 +115,8 @@ func _ready() -> void:
 
 	# Datang dari halaman detail karakter: langsung taruh karakter di adegan.
 	if args.get("character_entry") is Dictionary:
-		add_character_entry(args["character_entry"])
+		if add_character_entry(args["character_entry"]) and str(args.get("play_clip", "")) != "" and _vp.stage.selected != null:
+			_vp.stage.selected.play_animation(str(args["play_clip"]))
 		_vp.focus_selected()
 
 
@@ -114,8 +124,95 @@ func on_back_requested() -> bool:
 	if _picker != null and _picker.visible:
 		_picker.close_picker()
 		return true
+	if is_pose_mode():
+		exit_pose_mode()
+		return true
 	_request_exit()
 	return true
+
+
+# ------------------------------------------------------------ mode pose
+
+func is_pose_mode() -> bool:
+	return _pose_session != null
+
+
+## Masuk Mode Pose untuk karakter terpilih (butuh skeleton). Mengembalikan true bila berhasil.
+func enter_pose_mode() -> bool:
+	var ch = _vp.stage.selected
+	if is_pose_mode() or ch == null or ch.object_type != "character" or not ch.has_skeleton():
+		return false
+	_pose_session = PoseSession.new()
+	if not _pose_session.start(ch):
+		_pose_session = null
+		return false
+	_pose_char = ch
+	_pose_panel = PosePanel.new()
+	_pose_panel.name = "PosePanel"
+	_body.add_child(_pose_panel)
+	_pose_panel.setup(_pose_session, ch)
+	_pose_panel.close_requested.connect(exit_pose_mode)
+	_pose_panel.clips_changed.connect(_props.refresh_character)
+	_pose_panel.preview_state_changed.connect(_on_pose_preview_state)
+	_pose_gizmo = PoseGizmo.new(_vp, _pose_session)
+	_vp.tool = _pose_gizmo
+	_vp.selection_enabled = false
+	if _picker != null and _picker.visible:
+		_picker.close_picker()
+	_props_open = true
+	_set_props_open(true)
+	_frame_pose_character()
+	return true
+
+
+## Bingkai karakter pada area viewport yang terlihat (di luar panel pose) agar titik sendi cukup besar untuk disentuh.
+func _frame_pose_character() -> void:
+	var ch = _pose_char
+	if ch == null or not is_instance_valid(ch):
+		return
+	ch.invalidate_bounds()
+	var bb: AABB = ch.get_aabb()
+	var h := maxf(bb.size.y, 0.3)
+	var wide := maxf(bb.size.x, bb.size.z)
+	var vs: Vector2 = _vp.size
+	var aspect := maxf(vs.x, 1.0) / maxf(vs.y, 1.0)
+	var cam: Camera3D = _vp.cam
+	var half_fov := tan(deg_to_rad(cam.fov * 0.5))
+	var d_h := h * 1.25 / (2.0 * half_fov)
+	var d_w := wide * 1.8 / (2.0 * half_fov * aspect)
+	cam.distance = maxf(d_h, d_w)
+	_vp.focus_selected()
+
+
+func exit_pose_mode() -> void:
+	if not is_pose_mode():
+		return
+	if _pose_panel != null:
+		_pose_panel.shutdown()
+	_vp.tool = null
+	_vp.selection_enabled = true
+	if _pose_session != null:
+		_pose_session.finish()
+	_pose_session = null
+	_pose_gizmo = null
+	_pose_char = null
+	if _pose_panel != null:
+		_body.remove_child(_pose_panel)
+		_pose_panel.queue_free()
+		_pose_panel = null
+	_set_props_open(_props_open)
+	_props.refresh_character()
+
+
+func _on_pose_preview_state(on: bool) -> void:
+	if _pose_gizmo != null:
+		_pose_gizmo.enabled = not on
+
+
+## Keluar dari Mode Pose bila karakternya dihapus dari adegan.
+func _check_pose_character() -> void:
+	if is_pose_mode() and (_pose_char == null or not is_instance_valid(_pose_char) or not _vp.stage.objects.has(_pose_char)):
+		exit_pose_mode()
 
 
 # ------------------------------------------------------------ toolbar
@@ -251,9 +348,15 @@ func _request_exit() -> void:
 
 # ------------------------------------------------------------ layout
 
+func _active_panel() -> Control:
+	return _pose_panel if is_pose_mode() else _props
+
+
 func _set_props_open(open: bool) -> void:
 	_props_open = open
-	_props.visible = open
+	_props.visible = open and not is_pose_mode()
+	if _pose_panel != null:
+		_pose_panel.visible = open and is_pose_mode()
 	if _props_btn:
 		_props_btn.set_pressed_no_signal(open)
 	_layout()
@@ -270,16 +373,17 @@ func _layout() -> void:
 		return
 	var rect := Rect2(0, 0, w, h)
 	if _props_open:
+		var panel := _active_panel()
 		if w >= h:
 			var pw := minf(clampf(w * 0.36, 320.0, 440.0), w * 0.5)
 			rect.size.x = w - pw
-			_props.position = Vector2(w - pw, 0)
-			_props.size = Vector2(pw, h)
+			panel.position = Vector2(w - pw, 0)
+			panel.size = Vector2(pw, h)
 		else:
 			var ph := minf(clampf(h * 0.5, 240.0, 520.0), h * 0.7)
 			rect.size.y = h - ph
-			_props.position = Vector2(0, h - ph)
-			_props.size = Vector2(w, ph)
+			panel.position = Vector2(0, h - ph)
+			panel.size = Vector2(w, ph)
 	_vp.position = rect.position
 	_vp.size = rect.size
 	_hint.position = rect.position

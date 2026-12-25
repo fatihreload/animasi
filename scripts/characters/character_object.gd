@@ -9,6 +9,10 @@ const Factory = preload("res://scripts/characters/character_factory.gd")
 const BasicAnimations = preload("res://scripts/characters/basic_animations.gd")
 const SkeletonOverlay = preload("res://scripts/characters/skeleton_overlay.gd")
 const GlbImporter = preload("res://scripts/characters/glb_importer.gd")
+const PoseStore = preload("res://scripts/animation/pose_store.gd")
+const CustomClip = preload("res://scripts/animation/custom_clip.gd")
+const ClipMixer = preload("res://scripts/animation/clip_mixer.gd")
+const RigInfo = preload("res://scripts/animation/rig_info.gd")
 
 signal animation_changed(anim_name: String)
 
@@ -23,6 +27,10 @@ var skeleton: Skeleton3D
 var anim_player: AnimationPlayer
 var model_root: Node3D                 # hanya model impor
 var current_animation: String = ""
+## Durasi crossfade (detik) saat berpindah antar-klip; 0 = langsung ganti.
+var blend_time := 0.25
+## Id klip kustom -> nama tampilan (klip dari Animation Library / editor pose).
+var clip_labels: Dictionary = {}
 
 var _overlay: MeshInstance3D
 var _aabb_cache := AABB()
@@ -84,34 +92,123 @@ static func _find_first(root: Node, type_name: String) -> Node:
 
 # ------------------------------------------------------------------ animasi
 
-## Nama animasi yang bisa dipilih pengguna (tanpa "RESET").
+## Nama animasi yang bisa dipilih pengguna (tanpa "RESET" dan klip internal berawalan "_").
 func animation_names() -> Array[String]:
 	var out: Array[String] = []
 	if anim_player == null:
 		return out
 	for n in anim_player.get_animation_list():
-		if String(n) != "RESET":
-			out.append(String(n))
+		var sn := String(n)
+		if sn != "RESET" and not sn.begins_with("_"):
+			out.append(sn)
 	return out
 
 
 func animation_label(anim_name: String) -> String:
 	if BasicAnimations.LABELS.has(anim_name):
 		return BasicAnimations.LABELS[anim_name]
+	if clip_labels.has(anim_name):
+		return str(clip_labels[anim_name])
 	var base := anim_name.get_file()
 	return base.capitalize() if base.to_lower() == base else base
 
 
-func play_animation(anim_name: String) -> bool:
+## Klip milik pustaka Fati-X (bawaan atau kustom) -- aturan loop-nya mengikuti data klip, bukan dipaksa berulang.
+func is_library_clip(anim_name: String) -> bool:
+	return BasicAnimations.is_builtin(anim_name) or clip_labels.has(anim_name) or anim_name == "_preview"
+
+
+## Putar klip. `blend` < 0 memakai blend_time. Klip bawaan/kustom mengikuti flag loop-nya; klip model impor
+## selalu diulang agar pratinjau terus terlihat.
+func play_animation(anim_name: String, blend: float = -1.0) -> bool:
 	if anim_player == null or not anim_player.has_animation(anim_name):
 		return false
 	var a := anim_player.get_animation(anim_name)
-	if a != null and a.loop_mode == Animation.LOOP_NONE and not BasicAnimations.LABELS.has(anim_name):
+	if a != null and a.loop_mode == Animation.LOOP_NONE and not is_library_clip(anim_name):
 		a.loop_mode = Animation.LOOP_LINEAR  # pratinjau berulang agar terlihat terus
-	anim_player.play(anim_name)
+	# Crossfade hanya bila ada klip yang sedang berjalan; dari keadaan berhenti/jeda pose langsung berganti.
+	var fade := (blend_time if blend < 0.0 else blend) if anim_player.is_playing() else 0.0
+	anim_player.play(anim_name, fade)
 	current_animation = anim_name
 	animation_changed.emit(anim_name)
 	return true
+
+
+## Atur apakah klip berulang (dipakai pratinjau "ulangi" di Animation Library).
+func set_clip_loop(anim_name: String, looping: bool) -> void:
+	if anim_player == null or not anim_player.has_animation(anim_name):
+		return
+	anim_player.get_animation(anim_name).loop_mode = Animation.LOOP_LINEAR if looping else Animation.LOOP_NONE
+
+
+func is_clip_looping(anim_name: String) -> bool:
+	return anim_player != null and anim_player.has_animation(anim_name) and anim_player.get_animation(anim_name).loop_mode != Animation.LOOP_NONE
+
+
+## Rig Fati-X karakter ini ("humanoid"/"quadruped") atau "" (model impor).
+func rig_name() -> String:
+	return RigInfo.rig_of(skeleton) if skeleton != null else ""
+
+
+# ------------------------------------------------------------------ klip kustom
+
+func add_custom_clip(clip_id: String, label: String, anim: Animation) -> bool:
+	if anim_player == null or anim == null or not PoseStore.is_valid_id(clip_id):
+		return false
+	var lib := anim_player.get_animation_library("")
+	if lib == null:
+		return false
+	if lib.has_animation(clip_id):
+		lib.remove_animation(clip_id)
+	lib.add_animation(clip_id, anim)
+	clip_labels[clip_id] = label
+	return true
+
+
+func remove_custom_clip(clip_id: String) -> void:
+	if anim_player == null:
+		return
+	var lib := anim_player.get_animation_library("")
+	if lib != null and lib.has_animation(clip_id):
+		if current_animation == clip_id:
+			stop_animation()
+		lib.remove_animation(clip_id)
+	clip_labels.erase(clip_id)
+
+
+## Muat semua klip kustom tersimpan yang cocok dengan rig karakter ini. Mengembalikan jumlah klip yang dimuat.
+## Klip rusak dilewati (dicatat di PoseStore.scan_errors). Hanya rig Fati-X.
+func load_custom_clips() -> int:
+	var rig := rig_name()
+	if rig == "" or anim_player == null:
+		return 0
+	for id in clip_labels.keys():
+		remove_custom_clip(id)
+	var loaded := 0
+	var mixes: Array = []
+	for info in PoseStore.list_clips(rig):
+		var r := PoseStore.load_clip(info["id"])
+		if not r["ok"]:
+			continue
+		var doc: Dictionary = r["clip"]
+		if str(doc.get("kind", "")) == "mix":
+			mixes.append([info["id"], doc])
+			continue
+		if add_custom_clip(info["id"], str(doc["name"]), CustomClip.bake(doc)):
+			loaded += 1
+	# Campuran bergantung pada klip lain (bahkan campuran lain), jadi dimuat belakangan dan diulang selama ada kemajuan.
+	var progress := true
+	while progress and not mixes.is_empty():
+		progress = false
+		for pair in mixes.duplicate():
+			var d: Dictionary = pair[1]
+			if anim_player.has_animation(str(d["a"])) and anim_player.has_animation(str(d["b"])):
+				var m := ClipMixer.mix(rig, anim_player.get_animation(str(d["a"])), anim_player.get_animation(str(d["b"])), str(d["mask"]))
+				mixes.erase(pair)
+				progress = true
+				if m != null and add_custom_clip(pair[0], str(d["name"]), m):
+					loaded += 1
+	return loaded
 
 
 func is_animation_playing() -> bool:

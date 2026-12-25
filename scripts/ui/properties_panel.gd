@@ -2,6 +2,7 @@ extends PanelContainer
 ## Panel properti: nama, transformasi (posisi/rotasi/skala), dan material dasar objek terpilih.
 
 signal close_requested
+signal pose_mode_requested
 
 const NumberField = preload("res://scripts/ui/number_field.gd")
 const AppTheme = preload("res://scripts/ui/app_theme.gd")
@@ -32,6 +33,7 @@ var _skel_chk: CheckButton
 var _char_info: Label
 var _bone_btn: Button
 var _bone_label: Label
+var _pose_btn: Button
 
 
 func _ready() -> void:
@@ -236,6 +238,14 @@ func _build_character_box(parent: Control) -> void:
 	_skel_chk.toggled.connect(func(on: bool): if _is_character(): _obj.set_skeleton_visible(on))
 	_char_box.add_child(_skel_chk)
 
+	_pose_btn = Button.new()
+	_pose_btn.name = "PoseModeButton"
+	_pose_btn.text = "Mode Pose (edit sendi dan IK)"
+	_pose_btn.theme_type_variation = "AccentButton"
+	_pose_btn.focus_mode = Control.FOCUS_NONE
+	_pose_btn.pressed.connect(func(): pose_mode_requested.emit())
+	_char_box.add_child(_pose_btn)
+
 	_char_info = Label.new()
 	_char_info.name = "CharacterInfo"
 	_char_info.theme_type_variation = "SubtleLabel"
@@ -310,6 +320,7 @@ func _load_character() -> void:
 	_anim_opt.disabled = names.is_empty()
 	_pause_chk.set_pressed_no_signal(_obj.current_animation != "" and not _obj.is_animation_playing())
 	_pause_chk.disabled = names.is_empty()
+	_pose_btn.disabled = not _obj.has_skeleton()
 	_skel_chk.disabled = not _obj.has_skeleton()
 	_skel_chk.set_pressed_no_signal(_obj.is_skeleton_visible())
 	var st: Dictionary = _obj.stats
@@ -318,6 +329,12 @@ func _load_character() -> void:
 	_bone_btn.disabled = not _obj.has_skeleton()
 	_bone_btn.set_pressed_no_signal(false)
 	_bone_label.visible = false
+
+
+## Segarkan daftar animasi/info karakter (mis. setelah klip kustom baru disimpan).
+func refresh_character() -> void:
+	if _is_character():
+		_load_character()
 
 
 func _on_anim_selected(index: int) -> void:

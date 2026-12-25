@@ -1,35 +1,83 @@
 extends RefCounted
-## Animasi dasar karakter prosedural (Stage 2): "idle" dan "walk".
-## Dibuat dengan menghitung pose per frame, lalu "dibakar" ke Animation (track rotasi per bone).
-## Posisi Hips dikoreksi lewat FK agar titik telapak terendah selalu menyentuh lantai (tidak melayang/menembus).
-## Pustaka gerakan lengkap (lari, lompat, duduk, menari, dll.) menyusul di Stage 3.
+## Pustaka gerakan bawaan karakter prosedural (Stage 2: idle/walk, Stage 3: run, jump, sit, stand, wave, dance, turn, talk).
+## Pose dihitung per frame (human_motions.gd / quad_motions.gd), lalu "dibakar" ke Animation (track rotasi per bone).
+## Posisi Hips dikoreksi lewat FK agar titik telapak terendah selalu menyentuh lantai (tidak melayang/menembus);
+## klip duduk/berdiri juga menjaga telapak kaki tetap di tempat (Hips bergeser ke belakang saat duduk).
+## Catatan jujur: ini gerakan prosedural "in place" (tanpa gerak akar), bukan hasil AI atau motion capture.
 
 const HumanoidRig = preload("res://scripts/characters/humanoid_rig.gd")
 const QuadRig = preload("res://scripts/characters/quadruped_rig.gd")
+const HumanMotions = preload("res://scripts/characters/human_motions.gd")
+const QuadMotions = preload("res://scripts/characters/quad_motions.gd")
 
-const LABELS := {"idle": "Diam (idle)", "walk": "Berjalan"}
+## Label tampilan tiap klip bawaan.
+const LABELS := {
+	"idle": "Diam (idle)", "walk": "Berjalan", "run": "Berlari", "jump": "Melompat",
+	"sit": "Duduk", "stand": "Berdiri (dari duduk)", "dance": "Menari", "wave": "Melambai",
+	"turn": "Berputar", "talk": "Berbicara",
+}
+## Urutan tampil.
+const ORDER: Array[String] = ["idle", "walk", "run", "jump", "sit", "stand", "dance", "wave", "turn", "talk"]
+## Metadata: panjang (detik), loop bawaan, rig yang didukung, kategori.
+const META := {
+	"idle": {"length": 3.2, "loop": true, "rigs": ["humanoid", "quadruped"], "cat": "Dasar"},
+	"walk": {"length": 1.0, "loop": true, "rigs": ["humanoid", "quadruped"], "cat": "Gerak"},
+	"run": {"length": 0.7, "loop": true, "rigs": ["humanoid", "quadruped"], "cat": "Gerak"},
+	"jump": {"length": 1.2, "loop": true, "rigs": ["humanoid", "quadruped"], "cat": "Gerak"},
+	"sit": {"length": 1.4, "loop": false, "rigs": ["humanoid", "quadruped"], "cat": "Postur"},
+	"stand": {"length": 1.4, "loop": false, "rigs": ["humanoid", "quadruped"], "cat": "Postur"},
+	"dance": {"length": 2.0, "loop": true, "rigs": ["humanoid"], "cat": "Ekspresi"},
+	"wave": {"length": 2.0, "loop": true, "rigs": ["humanoid"], "cat": "Ekspresi"},
+	"turn": {"length": 2.4, "loop": true, "rigs": ["humanoid", "quadruped"], "cat": "Gerak"},
+	"talk": {"length": 2.4, "loop": true, "rigs": ["humanoid"], "cat": "Ekspresi"},
+}
 const ROOT_SKELETON := "Skeleton3D"
-const SAMPLES := 24
+const SAMPLES := 36
 
 
-## Buat AnimationLibrary berisi animasi dasar untuk skeleton yang sudah dibangun.
+static func is_builtin(anim_name: String) -> bool:
+	return LABELS.has(anim_name)
+
+
+static func clip_ids_for(rig: String) -> Array[String]:
+	var out: Array[String] = []
+	for id in ORDER:
+		if (META[id]["rigs"] as Array).has(rig):
+			out.append(id)
+	return out
+
+
+static func default_loop(anim_name: String) -> bool:
+	return bool(META[anim_name]["loop"]) if META.has(anim_name) else true
+
+
+## Buat AnimationLibrary berisi semua klip bawaan untuk rig skeleton ini.
 ## layout = hasil builder (berisi "rig", "joints", "contacts"/"sole_*", "height").
 static func create_library(skeleton: Skeleton3D, layout: Dictionary) -> AnimationLibrary:
 	var lib := AnimationLibrary.new()
 	var rig: String = layout.get("rig", "humanoid")
-	var contacts := _contacts(layout)
-	var arm_a: float = _arm_angle(layout)
-	for anim_name in LABELS:
-		var length := 3.2 if anim_name == "idle" else 1.0
-		var pose: Callable
-		if rig == "quadruped":
-			pose = QuadPose.idle if anim_name == "idle" else QuadPose.walk
-		else:
-			pose = HumanPose.idle if anim_name == "idle" else HumanPose.walk
-		var anim := _bake(skeleton, contacts, length, pose, layout, arm_a)
-		anim.loop_mode = Animation.LOOP_LINEAR
-		lib.add_animation(anim_name, anim)
+	for id in clip_ids_for(rig):
+		lib.add_animation(id, bake_clip(skeleton, layout, id))
 	return lib
+
+
+## Bakar satu klip bawaan. Mengembalikan null bila id tidak dikenal / tak didukung rig.
+static func bake_clip(skeleton: Skeleton3D, layout: Dictionary, id: String) -> Animation:
+	if not META.has(id):
+		return null
+	var rig: String = layout.get("rig", "humanoid")
+	if not (META[id]["rigs"] as Array).has(rig):
+		return null
+	var pose: Callable = _pose_fn(rig, id)
+	var looping: bool = META[id]["loop"]
+	var anim := _bake(skeleton, _contacts(layout), float(META[id]["length"]), pose, layout, _arm_angle(layout), looping)
+	anim.loop_mode = Animation.LOOP_LINEAR if looping else Animation.LOOP_NONE
+	return anim
+
+
+static func _pose_fn(rig: String, id: String) -> Callable:
+	var cls = QuadMotions if rig == "quadruped" else HumanMotions
+	return Callable(cls, id)
 
 
 static func _arm_angle(layout: Dictionary) -> float:
@@ -51,7 +99,20 @@ static func _contacts(layout: Dictionary) -> Array:
 	return out
 
 
-static func _bake(skeleton: Skeleton3D, contacts: Array, length: float, pose: Callable, layout: Dictionary, arm_a: float) -> Animation:
+## Titik pusat telapak kaki (bidang XZ) pada pose dasar; dipakai sebagai jangkar duduk/berdiri.
+static func _feet_center(skeleton: Skeleton3D, g: Array[Transform3D], rig: String) -> Vector2:
+	var names: Array = ["LeftFoot", "RightFoot"] if rig != "quadruped" else ["FrontLeftPaw", "FrontRightPaw", "BackLeftPaw", "BackRightPaw"]
+	var sum := Vector2.ZERO
+	var n := 0
+	for nm in names:
+		var bi := skeleton.find_bone(nm)
+		if bi >= 0:
+			sum += Vector2(g[bi].origin.x, g[bi].origin.z)
+			n += 1
+	return sum / maxf(1.0, float(n))
+
+
+static func _bake(skeleton: Skeleton3D, contacts: Array, length: float, pose: Callable, layout: Dictionary, arm_a: float, looping: bool = true) -> Animation:
 	var anim := Animation.new()
 	anim.length = length
 	var bones: Array[String] = []
@@ -67,9 +128,12 @@ static func _bake(skeleton: Skeleton3D, contacts: Array, length: float, pose: Ca
 	anim.track_set_path(hips_track, NodePath("%s:Hips" % ROOT_SKELETON))
 	anim.track_set_interpolation_type(hips_track, Animation.INTERPOLATION_LINEAR)
 	var hips_rest: Vector3 = skeleton.get_bone_rest(skeleton.find_bone("Hips")).origin
+	var rig: String = layout.get("rig", "humanoid")
+	var anchor_xz := _feet_center(skeleton, global_transforms(skeleton, {}, hips_rest), rig)
 
 	for s in SAMPLES + 1:
-		var phase := float(s % SAMPLES) / SAMPLES  # sampel terakhir = sampel pertama (loop mulus)
+		# Klip loop: sampel terakhir = sampel pertama (loop mulus). Klip sekali jalan: fase 0..1 penuh.
+		var phase := float(s % SAMPLES) / SAMPLES if looping else float(s) / SAMPLES
 		var time := length * float(s) / SAMPLES
 		var p: Dictionary = pose.call(phase, layout, arm_a)
 		var rot: Dictionary = p["rot"]
@@ -79,9 +143,31 @@ static func _bake(skeleton: Skeleton3D, contacts: Array, length: float, pose: Ca
 			var e: Vector3 = rot.get(b, Vector3.ZERO)
 			quats[b] = Quaternion.from_euler(e)
 			anim.rotation_track_insert_key(rot_tracks[b], time, quats[b])
-		var drop := ground_offset(skeleton, quats, hips_rest + hips_extra, contacts)
-		anim.position_track_insert_key(hips_track, time, hips_rest + hips_extra + Vector3(0, drop, 0))
+		var pos := hips_rest + hips_extra
+		if p.get("anchor", false):
+			# jaga telapak kaki di tempat: geser Hips di bidang XZ
+			var gt := global_transforms(skeleton, quats, pos)
+			var c := _feet_center(skeleton, gt, rig)
+			pos += Vector3(anchor_xz.x - c.x, 0.0, anchor_xz.y - c.y)
+		var cts := contacts
+		if p.get("sit", false):
+			cts = contacts + _sit_contacts(layout)
+		var drop := ground_offset(skeleton, quats, pos, cts)
+		pos.y += drop + float(p.get("air", 0.0))
+		anim.position_track_insert_key(hips_track, time, pos)
 	return anim
+
+
+## Titik kontak tambahan saat hewan duduk: bagian bawah paha belakang menyentuh lantai.
+static func _sit_contacts(layout: Dictionary) -> Array:
+	var out: Array = []
+	var j: Dictionary = layout.get("joints", {})
+	if not j.has("BackLeftUpper"):
+		return out
+	var leg_len: float = ((j["BackLeftUpper"] as Vector3) - (j["BackLeftPaw"] as Vector3)).length()
+	for side in ["Left", "Right"]:
+		out.append(["Back" + side + "Upper", Vector3(0.0, -0.25 * leg_len, -0.12 * leg_len)])
+	return out
 
 
 ## Hitung FK global tiap bone untuk rotasi yang diberikan (tanpa menyentuh node, aman di luar tree).
@@ -112,108 +198,3 @@ static func ground_offset(skeleton: Skeleton3D, quats: Dictionary, hips_pos: Vec
 		var wp: Vector3 = g[bi] * (c[1] as Vector3)
 		lowest = minf(lowest, wp.y)
 	return 0.0 if lowest == INF else -lowest
-
-
-# ------------------------------------------------------------------ pose humanoid
-
-class HumanPose:
-	static func _e(x: float, y: float = 0.0, z: float = 0.0) -> Vector3:
-		return Vector3(x, y, z)
-
-	## Konvensi: rotasi X negatif pada tulang yang menggantung = mengayun maju.
-	static func idle(phase: float, _layout: Dictionary, arm_a: float) -> Dictionary:
-		var w := phase * TAU
-		var breathe := sin(w)
-		var sway := sin(w)
-		var rot := {
-			"Hips": _e(0.0, 0.03 * sway, 0.015 * sway),
-			"Spine": _e(0.012 * breathe, -0.02 * sway, -0.01 * sway),
-			"Chest": _e(0.02 * breathe, -0.015 * sway, 0.0),
-			"UpperChest": _e(0.015 * breathe, 0.0, 0.0),
-			"Neck": _e(-0.01 * breathe, 0.0, 0.0),
-			"Head": _e(0.015 * breathe, 0.14 * sin(w + 0.8), 0.02 * sway),
-			"LeftShoulder": _e(0.0, 0.0, 0.02 * breathe),
-			"RightShoulder": _e(0.0, 0.0, -0.02 * breathe),
-			"LeftUpperArm": _e(0.04 * sway, 0.0, -arm_a * 0.85 + 0.012 * breathe),
-			"RightUpperArm": _e(-0.04 * sway, 0.0, arm_a * 0.85 - 0.012 * breathe),
-			"LeftLowerArm": _e(-0.18 - 0.03 * breathe, 0.0, 0.0),
-			"RightLowerArm": _e(-0.18 + 0.03 * breathe, 0.0, 0.0),
-			"LeftHand": _e(0.05, 0.0, 0.0), "RightHand": _e(0.05, 0.0, 0.0),
-			"LeftUpperLeg": _e(-0.02 * sway, 0.0, 0.01),
-			"RightUpperLeg": _e(0.02 * sway, 0.0, -0.01),
-			"LeftLowerLeg": _e(0.05, 0.0, 0.0), "RightLowerLeg": _e(0.05, 0.0, 0.0),
-			"LeftFoot": _e(-0.03, 0.0, 0.0), "RightFoot": _e(-0.03, 0.0, 0.0),
-		}
-		return {"rot": rot, "hips": Vector3(0.006 * sway, 0, 0)}
-
-	static func walk(phase: float, _layout: Dictionary, arm_a: float) -> Dictionary:
-		var w := phase * TAU
-		var A := 0.46      # ayunan paha
-		var K := 0.95      # tekukan lutut saat melangkah
-		var rot := {}
-		for side in [1.0, -1.0]:
-			var pre := "Left" if side > 0.0 else "Right"
-			var ph := w + (0.0 if side > 0.0 else PI)   # kaki kanan terlambat setengah siklus
-			var thigh := -A * cos(ph)
-			var swing := maxf(0.0, sin(ph - PI))         # fase mengayun maju
-			var knee := K * swing + 0.07
-			rot[pre + "UpperLeg"] = _e(thigh, 0.0, 0.015 * side)
-			rot[pre + "LowerLeg"] = _e(knee, 0.0, 0.0)
-			rot[pre + "Foot"] = _e(-0.55 * (thigh + knee) - 0.1 * maxf(0.0, -sin(ph - PI)) , 0.0, 0.0)
-			rot[pre + "Toes"] = _e(0.12 * maxf(0.0, -sin(ph - PI)), 0.0, 0.0)
-			rot[pre + "UpperArm"] = _e(0.5 * A * cos(ph), 0.0, -side * arm_a * 0.8)
-			rot[pre + "LowerArm"] = _e(-0.35 - 0.25 * maxf(0.0, -cos(ph)), 0.0, 0.0)
-			rot[pre + "Hand"] = _e(0.05, 0.0, 0.0)
-			rot[pre + "Shoulder"] = _e(0.0, 0.0, 0.0)
-		rot["Hips"] = _e(0.0, 0.1 * cos(w), 0.03 * sin(w))
-		rot["Spine"] = _e(0.05, -0.07 * cos(w), -0.02 * sin(w))
-		rot["Chest"] = _e(0.0, -0.08 * cos(w), 0.0)
-		rot["UpperChest"] = _e(0.0, -0.03 * cos(w), 0.0)
-		rot["Neck"] = _e(-0.02, 0.0, 0.0)
-		rot["Head"] = _e(-0.03, 0.12 * cos(w), 0.0)
-		return {"rot": rot, "hips": Vector3(0.012 * sin(w), 0, 0)}
-
-
-# ------------------------------------------------------------------ pose berkaki empat
-
-class QuadPose:
-	static func _e(x: float, y: float = 0.0, z: float = 0.0) -> Vector3:
-		return Vector3(x, y, z)
-
-	static func idle(phase: float, _layout: Dictionary, _arm_a: float) -> Dictionary:
-		var w := phase * TAU
-		var b := sin(w)
-		var rot := {
-			"Hips": _e(0.0, 0.02 * b, 0.0), "Spine": _e(0.012 * b, 0.0, 0.0), "Chest": _e(0.02 * b, 0.0, 0.0),
-			"Neck": _e(0.03 * b, 0.1 * sin(w + 1.2), 0.0), "Head": _e(0.03 * b - 0.04, 0.18 * sin(w + 1.2), 0.03 * sin(w)),
-			"Tail1": _e(0.0, 0.22 * sin(w), 0.0), "Tail2": _e(0.0, 0.3 * sin(w - 0.7), 0.0), "Tail3": _e(0.0, 0.35 * sin(w - 1.4), 0.0),
-		}
-		for leg in ["FrontLeft", "FrontRight", "BackLeft", "BackRight"]:
-			rot[leg + "Lower"] = _e(0.03, 0.0, 0.0)
-			rot[leg + "Paw"] = _e(-0.02, 0.0, 0.0)
-		return {"rot": rot}
-
-	static func walk(phase: float, _layout: Dictionary, _arm_a: float) -> Dictionary:
-		var w := phase * TAU
-		var rot := {}
-		# jalan diagonal: depan-kiri bersama belakang-kanan, depan-kanan bersama belakang-kiri
-		var legs := {"FrontLeft": 0.0, "BackRight": 0.0, "FrontRight": PI, "BackLeft": PI}
-		for leg in legs:
-			var ph: float = w + float(legs[leg])
-			var front: bool = String(leg).begins_with("Front")
-			var amp := 0.5 if front else 0.45
-			var thigh := -amp * cos(ph)
-			var swing := maxf(0.0, sin(ph - PI))
-			var lower := (0.8 if front else 0.7) * swing + 0.05
-			rot[leg + "Upper"] = _e(thigh)
-			rot[leg + "Lower"] = _e(lower)
-			rot[leg + "Paw"] = _e(-0.5 * (thigh + lower))
-		rot["Hips"] = _e(0.0, 0.06 * cos(w), 0.02 * sin(w))
-		rot["Spine"] = _e(0.0, -0.05 * cos(w), 0.0)
-		rot["Chest"] = _e(0.0, -0.06 * cos(w), 0.0)
-		rot["Neck"] = _e(0.03 * sin(2.0 * w), 0.08 * cos(w), 0.0)
-		rot["Head"] = _e(-0.03 + 0.04 * sin(2.0 * w), 0.0, 0.0)
-		rot["Tail1"] = _e(0.0, 0.25 * sin(w), 0.0)
-		rot["Tail2"] = _e(0.0, 0.3 * sin(w - 0.7), 0.0)
-		rot["Tail3"] = _e(0.0, 0.35 * sin(w - 1.4), 0.0)
-		return {"rot": rot}

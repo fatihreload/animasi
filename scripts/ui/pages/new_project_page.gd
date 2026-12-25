@@ -35,7 +35,7 @@ func _ready() -> void:
 	card.add_child(create)
 
 	var info := add_card(content)
-	info.add_child(make_label("Catatan Stage 2", "SubtleLabel"))
+	info.add_child(make_label("Catatan Stage 3", "SubtleLabel"))
 	info.add_child(make_label(
 		"Editor sudah bisa menambah objek 3D dan karakter (menu + Objek), memilih, dan mengubahnya. Penyimpanan proyek ke "
 		+ "penyimpanan lokal baru hadir di Stage 5, jadi isi editor belum tersimpan saat Anda keluar.",

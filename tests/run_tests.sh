@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Menjalankan tes otomatis dengan renderer OpenGL software (Mesa llvmpipe) di Xvfb.
-# Pemakaian:  GODOT=/path/ke/godot tests/run_tests.sh [stage1|stage2|all]   (bawaan: all)
+# Pemakaian:  GODOT=/path/ke/godot tests/run_tests.sh [stage1|stage2|stage3|all]   (bawaan: all)
 # Tes memakai jendela nyata (1280x720); mode --headless tidak cocok karena jendelanya
 # tidak bisa diubah ukurannya dan renderer-nya dummy.
 set -uo pipefail
@@ -28,5 +28,9 @@ fi
 if [[ "$WHICH" == "stage2" || "$WHICH" == "all" ]]; then
   echo "=== Stage 2 ==="
   run_one stage2_test || status=1
+fi
+if [[ "$WHICH" == "stage3" || "$WHICH" == "all" ]]; then
+  echo "=== Stage 3 ==="
+  run_one stage3_test || status=1
 fi
 exit $status
